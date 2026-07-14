@@ -20,7 +20,13 @@
       "Bash(curl -s -o /dev/null http://localhost:5050/api/service-check)",
       "Bash(break)",
       "Bash(sleep 1)",
-      "Bash(echo \"--- service-check ---\")"
+      "Bash(echo \"--- service-check ---\")",
+      "Bash(mkdir -p \"d:/Projects/Coding/Personal/templates/springboot/template-spring-java-gradle/.claude/agents\")",
+      "Bash(rm -f \"d:/Projects/Coding/Personal/templates/springboot/template-spring-java-gradle/.claude/agents/crud.md\")",
+      "Bash(rmdir \"d:/Projects/Coding/Personal/templates/springboot/template-spring-java-gradle/.claude/agents\")"
+    ],
+    "additionalDirectories": [
+      "d:\\Projects\\Coding\\Personal\\templates\\springboot\\template-spring-java-gradle\\.claude"
     ]
   }
 }
