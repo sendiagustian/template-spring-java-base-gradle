@@ -1,12 +1,12 @@
 package com.sendistudio.base.app.utils;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 import org.springframework.dao.EmptyResultDataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -17,91 +17,37 @@ import com.sendistudio.base.data.models.PagingModel;
 import com.sendistudio.base.data.models.SortingModel;
 import com.sendistudio.base.data.responses.DataPaginationResponse;
 
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 
+/**
+ * Standard JDBC access for the project. Named parameters ({@code :paramName} +
+ * {@code Map<String, ?>}) are the only supported style, including for queries with
+ * no filters at all (use the zero-arg overloads) — this keeps every source in the
+ * codebase on one parameter binding style instead of mixing positional {@code ?}
+ * and named placeholders.
+ */
 @Component
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class PgsqlQueryUtil {
-    private final JdbcTemplate jdbcTemplate;
     private final NamedParameterJdbcTemplate namedJdbcTemplate;
 
-    // ========================================================================
-    // SECTION 1: SIMPLE QUERY (Positional Parameters: ?)
-    // Cocok untuk query sederhana: "SELECT * FROM users WHERE id = ?"
-    // ========================================================================
-
-    public <T> List<T> queryForList(String sql, RowMapper<T> rowMapper, Object... args) {
-        return jdbcTemplate.query(Objects.requireNonNull(sql), Objects.requireNonNull(rowMapper), args);
-    }
-
-    public <T> Optional<T> queryForObject(String sql, RowMapper<T> rowMapper, Object... args) {
-        try {
-            T result = jdbcTemplate.queryForObject(Objects.requireNonNull(sql), Objects.requireNonNull(rowMapper),
-                    args);
-            return Optional.ofNullable(result);
-        } catch (EmptyResultDataAccessException e) {
-            return Optional.empty();
-        }
-    }
-
-    public int exec(String sql, Object... args) {
-        return jdbcTemplate.update(Objects.requireNonNull(sql), args);
-    }
-
-    public int[] batchExec(String sql, List<Object[]> batchArgs) {
-        return jdbcTemplate.batchUpdate(Objects.requireNonNull(sql), Objects.requireNonNull(batchArgs));
-    }
-
-    public <T> T queryForValue(String sql, Class<T> requiredType, Object... args) {
-        return jdbcTemplate.queryForObject(
-                Objects.requireNonNull(sql), Objects.requireNonNull(requiredType), args);
-    }
-
-    public <T> T query(String sql, ResultSetExtractor<T> extractor, Object... args) {
-        return jdbcTemplate.query(
-                Objects.requireNonNull(sql), Objects.requireNonNull(extractor), args);
-    }
-
-    public List<Map<String, Object>> queryForMapList(String sql, Object... args) {
-        return jdbcTemplate.queryForList(Objects.requireNonNull(sql), args);
-    }
-
-    public <T> List<T> queryForValueList(String sql, Class<T> elementType, Object... args) {
-        return jdbcTemplate.queryForList(
-                Objects.requireNonNull(sql), Objects.requireNonNull(elementType), args);
-    }
+    private static final Map<String, Object> NO_PARAMS = Map.of();
 
     // ========================================================================
-    // SECTION 1.5: SIMPLE QUERY WITH SORTING
-    // Query dengan positional parameters dan sorting support
+    // SECTION 1: NAMED QUERY (":paramName")
+    // Cocok untuk semua query, sederhana maupun kompleks/join:
+    // "SELECT * FROM users WHERE email = :email"
     // ========================================================================
 
-    /**
-     * Query for list with sorting support
-     * @param sql Base SQL query (without ORDER BY)
-     * @param rowMapper Row mapper for results
-     * @param sorting Sorting configuration (can be null)
-     * @param columnMapping Map of field names to database column names (e.g., "createdAt" -> "created_at")
-     * @param args Query parameters
-     */
-    public <T> List<T> queryForList(String sql, RowMapper<T> rowMapper, SortingModel sorting, 
-            Map<String, String> columnMapping, Object... args) {
-        String finalSql = buildSqlWithSorting(sql, sorting, columnMapping);
-        return jdbcTemplate.query(Objects.requireNonNull(finalSql), Objects.requireNonNull(rowMapper), args);
-    }
-
-    // ========================================================================
-    // SECTION 2: COMPLEX QUERY (Named Parameters: :paramName)
-    // Cocok untuk query kompleks/join: "SELECT * FROM users WHERE email = :email"
-    // ========================================================================
-
-    // 1. Named Query for List
-    public <T> List<T> queryForList(String sql, Map<String, Object> params, RowMapper<T> rowMapper) {
+    public <T> List<T> queryForList(String sql, Map<String, ?> params, RowMapper<T> rowMapper) {
         return namedJdbcTemplate.query(Objects.requireNonNull(sql), params, Objects.requireNonNull(rowMapper));
     }
 
-    // 2. Named Query for Object (Single Result)
-    public <T> Optional<T> queryForObject(String sql, Map<String, Object> params, RowMapper<T> rowMapper) {
+    public <T> List<T> queryForList(String sql, RowMapper<T> rowMapper) {
+        return queryForList(sql, NO_PARAMS, rowMapper);
+    }
+
+    public <T> Optional<T> queryForObject(String sql, Map<String, ?> params, RowMapper<T> rowMapper) {
         try {
             T result = namedJdbcTemplate.queryForObject(Objects.requireNonNull(sql), params,
                     Objects.requireNonNull(rowMapper));
@@ -110,19 +56,67 @@ public class PgsqlQueryUtil {
             return Optional.empty();
         }
     }
-    
-    // 3. Named Exec (Insert/Update/Delete)
-    public int exec(String sql, Map<String, Object> params) {
+
+    public <T> Optional<T> queryForObject(String sql, RowMapper<T> rowMapper) {
+        return queryForObject(sql, NO_PARAMS, rowMapper);
+    }
+
+    public int exec(String sql, Map<String, ?> params) {
         return namedJdbcTemplate.update(Objects.requireNonNull(sql), params);
     }
 
     public int[] batchExec(String sql, SqlParameterSource[] batchArgs) {
-        return namedJdbcTemplate.batchUpdate(
-                Objects.requireNonNull(sql), Objects.requireNonNull(batchArgs));
+        return namedJdbcTemplate.batchUpdate(Objects.requireNonNull(sql), Objects.requireNonNull(batchArgs));
+    }
+
+    public int[] batchExec(String sql, Map<String, ?>[] batchArgs) {
+        return namedJdbcTemplate.batchUpdate(Objects.requireNonNull(sql), Objects.requireNonNull(batchArgs));
+    }
+
+    public <T> T queryForValue(String sql, Map<String, ?> params, Class<T> requiredType) {
+        return namedJdbcTemplate.queryForObject(
+                Objects.requireNonNull(sql), params, Objects.requireNonNull(requiredType));
+    }
+
+    public <T> T query(String sql, Map<String, ?> params, ResultSetExtractor<T> extractor) {
+        return namedJdbcTemplate.query(
+                Objects.requireNonNull(sql), params, Objects.requireNonNull(extractor));
+    }
+
+    public List<Map<String, Object>> queryForMapList(String sql, Map<String, ?> params) {
+        return namedJdbcTemplate.queryForList(Objects.requireNonNull(sql), params);
+    }
+
+    public List<Map<String, Object>> queryForMapList(String sql) {
+        return queryForMapList(sql, NO_PARAMS);
+    }
+
+    public <T> List<T> queryForValueList(String sql, Map<String, ?> params, Class<T> elementType) {
+        return namedJdbcTemplate.queryForList(
+                Objects.requireNonNull(sql), params, Objects.requireNonNull(elementType));
     }
 
     // ========================================================================
-    // SECTION 3: SORTING UTILITIES
+    // SECTION 1.5: NAMED QUERY WITH SORTING
+    // Query dengan named parameters dan sorting support
+    // ========================================================================
+
+    /**
+     * Query for list with sorting support
+     * @param sql Base SQL query (without ORDER BY)
+     * @param params Named parameters referenced by the SQL (":paramName")
+     * @param rowMapper Row mapper for results
+     * @param sorting Sorting configuration (can be null)
+     * @param columnMapping Map of field names to database column names (e.g., "createdAt" -> "created_at")
+     */
+    public <T> List<T> queryForList(String sql, Map<String, ?> params, RowMapper<T> rowMapper,
+            SortingModel sorting, Map<String, String> columnMapping) {
+        String finalSql = buildSqlWithSorting(sql, sorting, columnMapping);
+        return namedJdbcTemplate.query(Objects.requireNonNull(finalSql), params, Objects.requireNonNull(rowMapper));
+    }
+
+    // ========================================================================
+    // SECTION 2: SORTING UTILITIES
     // Helper methods untuk build ORDER BY clause
     // ========================================================================
 
@@ -161,7 +155,7 @@ public class PgsqlQueryUtil {
     }
 
     // ========================================================================
-    // SECTION 4: PAGINATION UTILITIES
+    // SECTION 3: PAGINATION UTILITIES
     // ========================================================================
 
     /**
@@ -170,7 +164,7 @@ public class PgsqlQueryUtil {
     public <T> DataPaginationResponse<List<T>> queryForPage(
             String baseSql, // Query SELECT data (tanpa LIMIT/OFFSET)
             String countSql, // Query SELECT COUNT(*)
-            Object[] params, // Parameter untuk WHERE clause (tanda tanya ?)
+            Map<String, ?> params, // Named parameters (":paramName") untuk WHERE clause
             RowMapper<T> rowMapper,
             int page, // Halaman saat ini (1, 2, 3...)
             int size // Jumlah data per halaman
@@ -184,7 +178,7 @@ public class PgsqlQueryUtil {
     public <T> DataPaginationResponse<List<T>> queryForPage(
             String baseSql, // Query SELECT data (tanpa LIMIT/OFFSET dan ORDER BY)
             String countSql, // Query SELECT COUNT(*)
-            Object[] params, // Parameter untuk WHERE clause (tanda tanya ?)
+            Map<String, ?> params, // Named parameters (":paramName") untuk WHERE clause
             RowMapper<T> rowMapper,
             int page, // Halaman saat ini (1, 2, 3...)
             int size, // Jumlah data per halaman
@@ -201,7 +195,7 @@ public class PgsqlQueryUtil {
     public <T> DataPaginationResponse<List<T>> queryForPage(
             String baseSql,
             String countSql,
-            Object[] params,
+            Map<String, ?> params,
             RowMapper<T> rowMapper,
             PagingModel paging,
             SortingModel sorting,
@@ -217,7 +211,7 @@ public class PgsqlQueryUtil {
     private <T> DataPaginationResponse<List<T>> queryForPage(
             String baseSql,
             String countSql,
-            Object[] params,
+            Map<String, ?> params,
             RowMapper<T> rowMapper,
             int requestedPage,
             int requestedSize,
@@ -227,7 +221,7 @@ public class PgsqlQueryUtil {
         int page = Math.max(requestedPage, 1);
         int size = Math.max(requestedSize, 1);
         // 1. Hitung Total Data Dulu
-        Integer totalItems = jdbcTemplate.queryForObject(countSql, Integer.class, params);
+        Integer totalItems = namedJdbcTemplate.queryForObject(countSql, params, Integer.class);
         if (totalItems == null) totalItems = 0;
 
         // OPTIMASI: Kalau data kosong, langsung return list kosong.
@@ -255,23 +249,20 @@ public class PgsqlQueryUtil {
 
         // 5. Build SQL with Sorting (jika ada) kemudian tambahkan LIMIT OFFSET
         String sqlWithSorting = buildSqlWithSorting(baseSql, sorting, columnMapping, stableSortColumn);
-        String finalSql = sqlWithSorting + " LIMIT ? OFFSET ?";
+        String finalSql = sqlWithSorting + " LIMIT :pgLimit OFFSET :pgOffset";
 
         // 6. Gabungkan parameter asli dengan parameter limit & offset
-        Object[] newParams = new Object[params.length + 2];
-        if (params.length > 0) {
-            System.arraycopy(params, 0, newParams, 0, params.length);
-        }
-        newParams[params.length] = size; // Parameter LIMIT
-        newParams[params.length + 1] = offset; // Parameter OFFSET
+        Map<String, Object> pagedParams = new HashMap<>(params);
+        pagedParams.put("pgLimit", size);
+        pagedParams.put("pgOffset", offset);
 
         // 7. Eksekusi Query Data
-        List<T> content = jdbcTemplate.query(finalSql, rowMapper, newParams);
+        List<T> content = namedJdbcTemplate.query(finalSql, pagedParams, rowMapper);
 
         // 8. Buat Object PagingModel
-        PagingModel paging = new PagingModel(size, totalItems, page, totalPages);
+        PagingModel pagingResult = new PagingModel(size, totalItems, page, totalPages);
 
         // 9. Return Response Wrapper Status true, Data List, dan Paging Info
-        return new DataPaginationResponse<>(true, content, paging);
+        return new DataPaginationResponse<>(true, content, pagingResult);
     }
 }

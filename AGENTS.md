@@ -86,10 +86,18 @@ Data types live in `_datas/` alongside the feature code:
 ### PostgreSQL query utility
 
 - Source classes must inject and use `app/utils/PgsqlQueryUtil` for database access.
-- Do not inject `JdbcTemplate` or `NamedParameterJdbcTemplate` directly into domain sources. Those templates are implementation details owned by `PgsqlQueryUtil`.
-- Use positional utility methods for simple SQL, named-parameter methods for complex SQL, `batchExec` for bulk inserts/updates, and `queryForPage` for paginated reads.
-- Add a reusable operation to `PgsqlQueryUtil` when a source needs a JDBC capability that is not available yet; do not duplicate JDBC plumbing inside the source.
-- Direct JDBC access is allowed only inside `PgsqlQueryUtil` or when a documented technical limitation makes the utility unsuitable.
+- Do not inject `NamedParameterJdbcTemplate` (or `JdbcTemplate`) directly into domain sources. That template is an implementation detail owned by `PgsqlQueryUtil`.
+- **Named parameters are the only standard.** Every query goes through `:paramName` placeholders bound
+  via a `Map<String, ?>` — positional `?` placeholders are not supported by `PgsqlQueryUtil` and must not
+  be reintroduced. Queries with no filters use the zero-arg overloads (`queryForList(sql, rowMapper)`,
+  `queryForObject(sql, rowMapper)`, `queryForMapList(sql)`) rather than an empty positional call.
+- Use `queryForList`/`queryForObject` for reads, `exec` for inserts/updates/deletes, `batchExec`
+  (`SqlParameterSource[]` or `Map<String, ?>[]`) for bulk writes, and `queryForPage` for paginated reads —
+  its `params` map is merged internally with the `:pgLimit`/`:pgOffset` placeholders it appends.
+- Add a reusable operation to `PgsqlQueryUtil` when a source needs a JDBC capability that is not available
+  yet; do not duplicate JDBC plumbing inside the source.
+- Direct JDBC access is allowed only inside `PgsqlQueryUtil` or when a documented technical limitation
+  makes the utility unsuitable.
 
 ### Live database access and migrations
 
