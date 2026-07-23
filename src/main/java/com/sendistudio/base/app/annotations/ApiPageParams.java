@@ -17,13 +17,13 @@ import java.lang.annotation.Target;
         name = "page", 
         description = "Page number (starts from 1)", 
         in = ParameterIn.QUERY, 
-        schema = @Schema(type = "integer", defaultValue = "1")
+        schema = @Schema(type = "integer", minimum = "1")
     ),
     @Parameter(
         name = "size", 
-        description = "Items per page", 
+        description = "Items per page; the default and maximum follow the endpoint configuration",
         in = ParameterIn.QUERY, 
-        schema = @Schema(type = "integer", defaultValue = "10")
+        schema = @Schema(type = "integer", minimum = "1")
     )
 })
 public @interface ApiPageParams {

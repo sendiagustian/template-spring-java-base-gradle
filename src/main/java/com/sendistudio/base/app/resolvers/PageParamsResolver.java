@@ -25,7 +25,7 @@ public class PageParamsResolver implements HandlerMethodArgumentResolver {
             NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
 
         // 1. Ambil konfigurasi default dari Annotation
-    PageParams pageParams = parameter.getParameterAnnotation(PageParams.class);
+        PageParams pageParams = parameter.getParameterAnnotation(PageParams.class);
         // protection against static analysis NPE warning: if annotation is missing, fall back to sensible defaults
         int page = 1;
         int size = 10;

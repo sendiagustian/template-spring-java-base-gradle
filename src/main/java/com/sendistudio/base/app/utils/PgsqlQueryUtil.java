@@ -7,8 +7,10 @@ import java.util.Optional;
 
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.stereotype.Component;
 
 import com.sendistudio.base.data.models.PagingModel;
@@ -48,6 +50,25 @@ public class PgsqlQueryUtil {
 
     public int[] batchExec(String sql, List<Object[]> batchArgs) {
         return jdbcTemplate.batchUpdate(Objects.requireNonNull(sql), Objects.requireNonNull(batchArgs));
+    }
+
+    public <T> T queryForValue(String sql, Class<T> requiredType, Object... args) {
+        return jdbcTemplate.queryForObject(
+                Objects.requireNonNull(sql), Objects.requireNonNull(requiredType), args);
+    }
+
+    public <T> T query(String sql, ResultSetExtractor<T> extractor, Object... args) {
+        return jdbcTemplate.query(
+                Objects.requireNonNull(sql), Objects.requireNonNull(extractor), args);
+    }
+
+    public List<Map<String, Object>> queryForMapList(String sql, Object... args) {
+        return jdbcTemplate.queryForList(Objects.requireNonNull(sql), args);
+    }
+
+    public <T> List<T> queryForValueList(String sql, Class<T> elementType, Object... args) {
+        return jdbcTemplate.queryForList(
+                Objects.requireNonNull(sql), Objects.requireNonNull(elementType), args);
     }
 
     // ========================================================================
@@ -95,6 +116,11 @@ public class PgsqlQueryUtil {
         return namedJdbcTemplate.update(Objects.requireNonNull(sql), params);
     }
 
+    public int[] batchExec(String sql, SqlParameterSource[] batchArgs) {
+        return namedJdbcTemplate.batchUpdate(
+                Objects.requireNonNull(sql), Objects.requireNonNull(batchArgs));
+    }
+
     // ========================================================================
     // SECTION 3: SORTING UTILITIES
     // Helper methods untuk build ORDER BY clause
@@ -108,26 +134,30 @@ public class PgsqlQueryUtil {
      * @return SQL with ORDER BY appended if sorting is active
      */
     private String buildSqlWithSorting(String baseSql, SortingModel sorting, Map<String, String> columnMapping) {
+        return buildSqlWithSorting(baseSql, sorting, columnMapping, "id");
+    }
+
+    private String buildSqlWithSorting(String baseSql, SortingModel sorting, Map<String, String> columnMapping,
+            String stableSortColumn) {
         if (sorting == null || !sorting.isActive()) {
             return baseSql;
         }
 
-        String sortColumn = sorting.getSortBy();
-        
-        // Apply column mapping if provided
-        if (columnMapping != null && columnMapping.containsKey(sortColumn)) {
-            sortColumn = columnMapping.get(sortColumn);
+        String requestedSort = sorting.getSortBy();
+        String sortColumn = requestedSort;
+        if (columnMapping != null && !columnMapping.isEmpty()) {
+            sortColumn = columnMapping.get(requestedSort);
+            if (sortColumn == null || sortColumn.isBlank()) {
+                return baseSql;
+            }
         }
 
         String direction = sorting.getValidatedDirection();
-
-        // Always append a stable tiebreaker to guarantee consistent ordering across pages.
-        // Without this, rows with the same sort value can appear in different positions
-        // between pages (duplicates / missing rows).
-        if (sortColumn.equalsIgnoreCase("id")) {
+        if (stableSortColumn == null || stableSortColumn.isBlank()
+                || sortColumn.equalsIgnoreCase(stableSortColumn)) {
             return baseSql + " ORDER BY " + sortColumn + " " + direction;
         }
-        return baseSql + " ORDER BY " + sortColumn + " " + direction + ", id ASC";
+        return baseSql + " ORDER BY " + sortColumn + " " + direction + ", " + stableSortColumn + " ASC";
     }
 
     // ========================================================================
@@ -161,6 +191,41 @@ public class PgsqlQueryUtil {
             SortingModel sorting, // Sorting configuration (can be null)
             Map<String, String> columnMapping // Field to column mapping (can be null)
     ) {
+        return queryForPage(baseSql, countSql, params, rowMapper, page, size, sorting, columnMapping, "id");
+    }
+
+    /**
+     * Pagination contract used by controller argument resolvers. The stable sort
+     * column must be a trusted SQL identifier supplied by the source.
+     */
+    public <T> DataPaginationResponse<List<T>> queryForPage(
+            String baseSql,
+            String countSql,
+            Object[] params,
+            RowMapper<T> rowMapper,
+            PagingModel paging,
+            SortingModel sorting,
+            Map<String, String> columnMapping,
+            String stableSortColumn) {
+        Objects.requireNonNull(paging);
+        int page = paging.getCurrentPage() == null ? 1 : paging.getCurrentPage();
+        int size = paging.getSize() == null ? 10 : paging.getSize();
+        return queryForPage(baseSql, countSql, params, rowMapper, page, size,
+                sorting, columnMapping, stableSortColumn);
+    }
+
+    private <T> DataPaginationResponse<List<T>> queryForPage(
+            String baseSql,
+            String countSql,
+            Object[] params,
+            RowMapper<T> rowMapper,
+            int requestedPage,
+            int requestedSize,
+            SortingModel sorting,
+            Map<String, String> columnMapping,
+            String stableSortColumn) {
+        int page = Math.max(requestedPage, 1);
+        int size = Math.max(requestedSize, 1);
         // 1. Hitung Total Data Dulu
         Integer totalItems = jdbcTemplate.queryForObject(countSql, Integer.class, params);
         if (totalItems == null) totalItems = 0;
@@ -189,7 +254,7 @@ public class PgsqlQueryUtil {
         int offset = (page - 1) * size;
 
         // 5. Build SQL with Sorting (jika ada) kemudian tambahkan LIMIT OFFSET
-        String sqlWithSorting = buildSqlWithSorting(baseSql, sorting, columnMapping);
+        String sqlWithSorting = buildSqlWithSorting(baseSql, sorting, columnMapping, stableSortColumn);
         String finalSql = sqlWithSorting + " LIMIT ? OFFSET ?";
 
         // 6. Gabungkan parameter asli dengan parameter limit & offset

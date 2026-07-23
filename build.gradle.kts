@@ -10,7 +10,7 @@ description = "Base project for Spring Boot with gradle"
 
 java {
 	toolchain {
-		languageVersion = JavaLanguageVersion.of(21)
+		languageVersion = JavaLanguageVersion.of(25)
 	}
 }
 
@@ -51,11 +51,14 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-starter-test")
 	testImplementation("org.junit.platform:junit-platform-launcher")
 	testImplementation("org.junit.jupiter:junit-jupiter:5.14.1")
+	testImplementation("org.mockito:mockito-junit-jupiter")
+	testImplementation("org.testcontainers:testcontainers-junit-jupiter:2.0.3")
+	testImplementation("org.testcontainers:testcontainers-postgresql:2.0.3")
 	testCompileOnly("org.projectlombok:lombok")
 	testAnnotationProcessor("org.projectlombok:lombok")
     
     // Scalar API Reference
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.0.2")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.0.3")
     implementation("io.swagger.core.v3:swagger-annotations:2.2.46")
     
     // JSON-P APIs

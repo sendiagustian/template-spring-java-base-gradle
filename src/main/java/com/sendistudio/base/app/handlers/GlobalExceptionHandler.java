@@ -6,6 +6,7 @@ import com.sendistudio.base.app.handlers.exceptions.EmailServiceException;
 import com.sendistudio.base.app.handlers.exceptions.ForbiddenException;
 import com.sendistudio.base.app.handlers.exceptions.InternalServerException;
 import com.sendistudio.base.app.handlers.exceptions.ResourceNotFoundException;
+import com.sendistudio.base.app.handlers.exceptions.UnprocessableEntityException;
 import com.sendistudio.base.app.utils.ErrorUtil;
 import com.sendistudio.base.data.responses.WebResponse;
 
@@ -19,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -49,6 +51,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<WebResponse> handleAuthException(AuthenticationException ex) {
         return buildWebResponse(HttpStatus.UNAUTHORIZED, "Authentication failed: " + ex.getMessage());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<WebResponse> handleAccessDenied(AccessDeniedException ex) {
+        log.warn("Access denied: {}", ex.getMessage());
+        return buildWebResponse(HttpStatus.FORBIDDEN, "Access denied");
     }
 
     @ExceptionHandler(InternalAuthenticationServiceException.class)
@@ -158,6 +166,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<WebResponse> handleBadRequest(BadRequestException ex) {
         return buildWebResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(UnprocessableEntityException.class)
+    public ResponseEntity<WebResponse> handleUnprocessableEntity(UnprocessableEntityException ex) {
+        return buildWebResponse(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
     // --- Handle Email Service Errors ---

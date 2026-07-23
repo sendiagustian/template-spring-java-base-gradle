@@ -3,7 +3,7 @@
 # ============================================
 # Stage 1: Build stage
 # ============================================
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:25-jdk-alpine AS builder
 
 # Set working directory
 WORKDIR /app
@@ -32,7 +32,7 @@ RUN ./gradlew bootJar --no-daemon -x test -PdbEngines=${DB_ENGINES}
 # ============================================
 # Stage 2: Runtime stage
 # ============================================
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init

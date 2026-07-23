@@ -23,7 +23,7 @@ import java.lang.annotation.Target;
         name = "sortDirection", 
         description = "Sort direction (ASC or DESC)", 
         in = ParameterIn.QUERY, 
-        schema = @Schema(type = "string", allowableValues = {"ASC", "DESC"}, defaultValue = "ASC")
+        schema = @Schema(type = "string", allowableValues = {"ASC", "DESC"})
     )
 })
 public @interface ApiSortParams {
