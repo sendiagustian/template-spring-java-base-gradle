@@ -1,5 +1,7 @@
 package com.sendistudio.base.app.security;
 
+import java.time.Duration;
+
 import org.springframework.stereotype.Component;
 
 import com.sendistudio.base.app.utils.JwtTokenUtil;
@@ -16,7 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class SystemTokenGenerator {
 
-    private static final long  EXPIRATION_MS = 1000L * 60 * 60; // 1 hour
+    private static final Duration TTL = Duration.ofHours(1);
 
     // M2M identity claims — fixed system identity for Scheduler service
     private static final String SYSTEM_USERNAME   = "service-account@sendistudio.id";
@@ -34,7 +36,7 @@ public class SystemTokenGenerator {
                 SYSTEM_USERNAME,
                 SYSTEM_USER_ID,
                 SYSTEM_ROLE,
-                EXPIRATION_MS
+                TTL
         );
 
         log.debug("[SystemTokenGenerator] M2M system token generated successfully.");

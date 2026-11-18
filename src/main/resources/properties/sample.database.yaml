@@ -1,17 +1,19 @@
+# Copy to database.yaml (gitignored). Without database.yaml every value can come from the environment instead,
+# e.g. DATABASE_ENGINE, DATABASE_PROD_URL, DATABASE_PROD_USERNAME, DATABASE_PROD_PASSWORD.
 database:
-  engine: sqlite #only option: sqlite, postgresql, mysql, oracle
-  
+  engine: sqlite # one engine for every profile: sqlite, postgresql, mysql, oracle
+
   local:
     url: jdbc:sqlite:./data/local.db
     username:
     password:
 
-  dev:    
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:db_dev}
-    username: ${DB_USER:dev_user}
-    password: ${DB_PASS:dev_pass}
+  staging:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:db_staging}
+    username: ${DB_USER:staging_user}
+    password: ${DB_PASS:staging_pass}
 
-  prod:    
+  prod:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:db_prod}
     username: ${DB_USER:prod_user}
     password: ${DB_PASS:prod_pass}

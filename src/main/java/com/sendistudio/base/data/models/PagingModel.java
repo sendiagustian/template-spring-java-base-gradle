@@ -1,15 +1,15 @@
 package com.sendistudio.base.data.models;
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-public class PagingModel {
-    private Integer size;
-    private Integer totalData;
-    private Integer currentPage;
-    private Integer totalPages;
+/** Paging request (size, page) resolved from the query, and the {@code meta} returned with a page of results. */
+public record PagingModel(
+        @JsonProperty("per_page") int size,
+        @JsonProperty("total") long totalData,
+        @JsonProperty("page") int currentPage,
+        @JsonProperty("total_pages") int totalPages) {
+
+    public static PagingModel request(int size, int page) {
+        return new PagingModel(size, 0, page, 0);
+    }
 }

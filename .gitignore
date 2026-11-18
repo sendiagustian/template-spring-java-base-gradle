@@ -1,11 +1,13 @@
 HELP.md
+
+### Build output ###
 .gradle
 build/
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/
 !**/src/test/**/build/
 
-### STS ###
+### STS / Eclipse / VS Code Java output ###
 .apt_generated
 .classpath
 .factorypath
@@ -33,11 +35,49 @@ out/
 /nbdist/
 /.nb-gradle/
 
-### Mac ###
+### OS ###
 .DS_Store
+Thumbs.db
+desktop.ini
 
-# Property files
+### Secrets and per-environment configuration (never committed) ###
+# connection settings per profile; sample.database.yaml is the committed template
 src/main/resources/properties/database.*
+# variables loaded by run.ps1; env/example.env is the committed template
+env/*.env
+!env/example.env
+.env
+.env.*
+# keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
 
-# Local SQLite database
+### Local runtime data ###
+# SQLite database of the local profile, and any other local database file
 /data/
+*.db
+*.sqlite
+*.sqlite3
+# logs written outside build/ (e.g. LOG_FILE pointing to ./logs)
+logs/
+*.log
+
+### Tools ###
+# aislop: config.yaml and rules.yaml are shared, session and scan history are not
+.aislop/*
+!.aislop/config.yaml
+!.aislop/rules.yaml
+# Claude Code: settings are personal (permission allowlists with local paths) and stay on each machine
+.claude/settings.json
+.claude/settings.local.json
+# MCP servers are configured per machine (local Docker gateway profile)
+.mcp.json
+
+### Team docs ###
+# code review results stay with the reviewer; only the format description is committed
+docs/code-reviews/*
+!docs/code-reviews/README.md

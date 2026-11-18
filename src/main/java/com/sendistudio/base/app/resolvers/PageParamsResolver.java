@@ -7,26 +7,30 @@ import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
+
 import com.sendistudio.base.app.annotations.PageParams;
 import com.sendistudio.base.data.models.PagingModel;
 
+/*
+ * Resolves a @PageParams PagingModel from ?page=&per_page=. Invalid values fall back to the defaults and
+ * per_page is capped at maxSize, so a client can never request an unbounded page.
+ */
 @Component
 public class PageParamsResolver implements HandlerMethodArgumentResolver {
 
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
-        // Resolver ini aktif HANYA jika parameter tipe-nya PagingModel DAN ada anotasi @PageParams
-        return parameter.getParameterType().equals(PagingModel.class) &&
-                parameter.hasParameterAnnotation(PageParams.class);
+        return parameter.getParameterType().equals(PagingModel.class)
+                && parameter.hasParameterAnnotation(PageParams.class);
     }
 
     @Override
-    public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
-            NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
+    public @NonNull Object resolveArgument(MethodParameter parameter, @Nullable ModelAndViewContainer mavContainer,
+            NativeWebRequest webRequest, @Nullable WebDataBinderFactory binderFactory) {
 
-        // 1. Ambil konfigurasi default dari Annotation
         PageParams pageParams = parameter.getParameterAnnotation(PageParams.class);
-        // protection against static analysis NPE warning: if annotation is missing, fall back to sensible defaults
         int page = 1;
         int size = 10;
         int maxSize = 100;
@@ -36,38 +40,28 @@ public class PageParamsResolver implements HandlerMethodArgumentResolver {
             maxSize = pageParams.maxSize();
         }
 
-        // 2. Ambil nilai dari Query Param URL (?page=...&size=...)
-        String pageStr = webRequest.getParameter("page");
-        String sizeStr = webRequest.getParameter("size");
-
-        // 3. Parsing & Validasi Page
-        if (pageStr != null) {
-            try {
-                int parsedPage = Integer.parseInt(pageStr);
-                // Page tidak boleh minus atau 0
-                page = parsedPage < 1 ? 1 : parsedPage;
-            } catch (NumberFormatException e) {
-                // Jika user input ?page=abc, abaikan dan pakai default
-            }
+        Integer requestedPage = parse(webRequest.getParameter("page"));
+        if (requestedPage != null) {
+            page = Math.max(1, requestedPage);
         }
 
-        // 4. Parsing & Validasi Size
-        if (sizeStr != null) {
-            try {
-                int parsedSize = Integer.parseInt(sizeStr);
-                if (parsedSize < 1) {
-                    size = 1; // Minimal 1 data
-                } else if (parsedSize > maxSize) {
-                    size = maxSize; // Maksimal sesuai setting (safety)
-                } else {
-                    size = parsedSize;
-                }
-            } catch (NumberFormatException e) {
-                // Abaikan error parsing
-            }
+        Integer requestedSize = parse(webRequest.getParameter("per_page"));
+        if (requestedSize != null) {
+            size = Math.clamp(requestedSize, 1, maxSize);
         }
 
-        // 5. Return PagingModel totalItems dan totalPages kita set 0 dulu, karena belum query ke DB.
-        return new PagingModel(size, 0, page, 0);
+        // totals are filled after the query
+        return PagingModel.request(size, page);
+    }
+
+    private @Nullable Integer parse(@Nullable String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

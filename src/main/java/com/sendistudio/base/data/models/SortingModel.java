@@ -1,29 +1,11 @@
 package com.sendistudio.base.data.models;
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import com.sendistudio.base.data.enums.SortDirectionEnum;
 
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-public class SortingModel {
-    private String sortBy;
-    private String sortDirection; // ASC or DESC
-    
-    /**
-     * Check if sorting is active
-     */
+/** Sort resolved from the query; {@code sortBy} is empty when the client asked for none. */
+public record SortingModel(String sortBy, SortDirectionEnum direction) {
+
     public boolean isActive() {
-        return sortBy != null && !sortBy.trim().isEmpty();
-    }
-    
-    /**
-     * Get validated sort direction (defaults to ASC if invalid)
-     */
-    public String getValidatedDirection() {
-        if (sortDirection == null) return "ASC";
-        String upper = sortDirection.trim().toUpperCase();
-        return upper.equals("DESC") ? "DESC" : "ASC";
+        return !sortBy.isBlank();
     }
 }

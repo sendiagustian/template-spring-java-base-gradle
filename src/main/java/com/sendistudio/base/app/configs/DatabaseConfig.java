@@ -8,8 +8,8 @@ import javax.sql.DataSource;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.env.Environment;
 
+import com.sendistudio.base.app.helpers.ProfileHelper;
 import com.sendistudio.base.app.properties.DatabaseEngine;
 import com.sendistudio.base.app.properties.DatabaseProperties;
 import com.sendistudio.base.app.properties.DatabaseProperties.Env;
@@ -18,51 +18,40 @@ import com.zaxxer.hikari.HikariDataSource;
 import lombok.RequiredArgsConstructor;
 
 /*
- * Database Configuration Class
- * Engine is selected per profile via `engine:` in properties/database.yaml
- * (default: SQLite on local). The matching JDBC driver must be included at
- * build time via `dbEngines` in gradle.properties or -PdbEngines=...
+ * One engine for every profile (`database.engine`); the URL and credentials come from the active profile's
+ * block in properties/database.yaml. JPA and Flyway both use this DataSource. The matching driver must be
+ * bundled at build time (build.gradle.kts reads database.yaml, or -PdbEngines=...).
  */
 @Configuration
 @RequiredArgsConstructor
 public class DatabaseConfig {
 
-    private final Environment env;
+    private final ProfileHelper profile;
 
     private final DatabaseProperties databaseProperties;
-
-    private Env resolveConfig() {
-        String activeProfile = env.getActiveProfiles().length > 0 ? env.getActiveProfiles()[0] : "local";
-
-        return switch (activeProfile) {
-            case "dev"  -> databaseProperties.getDev();
-            case "prod" -> databaseProperties.getProd();
-            default     -> databaseProperties.getLocal();
-        };
-    }
 
     @Bean
     DatabaseEngine databaseEngine() {
         DatabaseEngine engine = databaseProperties.getEngine();
         if (engine == null) {
             throw new IllegalStateException(
-                    "Missing 'database.engine' in properties/database.yaml. "
-                            + "Set one of: sqlite, postgresql, mysql, oracle");
+                    "Missing 'database.engine': copy properties/sample.database.yaml to database.yaml "
+                            + "or set DATABASE_ENGINE to one of: sqlite, postgresql, mysql, oracle");
         }
         return engine;
     }
 
     @Bean
     DataSource dataSource(DatabaseEngine engine) {
-        Env config = resolveConfig();
+        Env config = profile.pick(databaseProperties.getLocal(), databaseProperties.getStaging(),
+                databaseProperties.getProd());
 
         try {
             Class.forName(engine.getDriverClass());
         } catch (ClassNotFoundException e) {
             throw new IllegalStateException(
                     "JDBC driver for " + engine + " is not on the classpath. "
-                            + "Rebuild with -PdbEngines=" + engine.name().toLowerCase()
-                            + " or add it to dbEngines in gradle.properties",
+                            + "Rebuild with -PdbEngines=" + engine.name().toLowerCase(),
                     e);
         }
 
@@ -74,17 +63,20 @@ public class DatabaseConfig {
         dataSource.setDriverClassName(engine.getDriverClass());
         dataSource.setJdbcUrl(config.getUrl());
 
-        if (config.getUsername() != null && !config.getUsername().isBlank()) {
-            dataSource.setUsername(config.getUsername());
+        String username = config.getUsername();
+        if (username != null && !username.isBlank()) {
+            dataSource.setUsername(username);
         }
-        if (config.getPassword() != null && !config.getPassword().isBlank()) {
-            dataSource.setPassword(config.getPassword());
+        String password = config.getPassword();
+        if (password != null && !password.isBlank()) {
+            dataSource.setPassword(password);
         }
 
         dataSource.setMaximumPoolSize(engine.getMaxPoolSize());
         dataSource.setMinimumIdle(engine.getMinIdle());
 
-        dataSource.setConnectionTimeout(5_000);
+        // virtual threads wait cheaply for a connection; a burst queues here instead of failing fast
+        dataSource.setConnectionTimeout(30_000);
         dataSource.setIdleTimeout(300_000);
         dataSource.setMaxLifetime(1_800_000);
         dataSource.setPoolName("AppConnectionPool");

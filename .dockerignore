@@ -40,9 +40,6 @@ HELP.md
 
 # Scripts (exclude run scripts if not needed in container)
 *.bat
-runDev.bat
-runLocal.bat
-runProd.bat
 
 # Test results
 test-results/
@@ -53,3 +50,16 @@ reports/
 *.bak
 *.swp
 *~
+
+# Local environment files and run scripts (secrets never enter the image)
+env/
+*.ps1
+
+# Local configuration and data that must never be baked into an image
+src/main/resources/properties/database.yaml
+data/
+*.db
+.aislop/
+.claude/
+.mcp.json
+docs/

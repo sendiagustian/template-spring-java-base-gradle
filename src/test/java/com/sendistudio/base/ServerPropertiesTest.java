@@ -1,58 +1,33 @@
 package com.sendistudio.base;
 
-import javax.sql.DataSource;
-
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.sendistudio.base.app.properties.ServerProperties;
 
 import lombok.RequiredArgsConstructor;
 
+// binds properties only: no component scan, no database
 @ActiveProfiles("local")
 @RequiredArgsConstructor
-@SpringBootTest(classes = ServerPropertiesTest.TestApplication.class)
-public class ServerPropertiesTest {
+@SpringBootTest(classes = ServerPropertiesTest.Config.class, webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class ServerPropertiesTest {
 
     private final ServerProperties server;
 
-    @MockitoBean
-    private DataSource dataSource;
-
     @Test
-    void testServer() {
-        ServerProperties.Local local = server.getLocal();
-        ServerProperties.Dev dev = server.getDev();
-        ServerProperties.Prod prod = server.getProd();
-
-        System.out.println("LOCAL ENV");
-        System.out.println(local.getHost());
-        System.out.println(local.getAddress());
-        System.out.println(local.getPort());
-
-        System.out.println("DEV ENV");
-        System.out.println(dev.getHost());
-        System.out.println(dev.getAddress());
-        System.out.println(dev.getPort());
-
-        System.out.println("PROD ENV");
-        System.out.println(prod.getHost());
-        System.out.println(prod.getAddress());
-        System.out.println(prod.getPort());
-
-        Assertions.assertNotNull(local);
-        Assertions.assertNotNull(dev);
-        Assertions.assertNotNull(prod);
+    void everyProfileHasAPort() {
+        Assertions.assertEquals("5050", server.getLocal().getPort());
+        Assertions.assertEquals("8080", server.getStaging().getPort());
+        Assertions.assertEquals("8000", server.getProd().getPort());
     }
 
-    @SpringBootApplication
-    @EnableConfigurationProperties({ ServerProperties.class })
-    public static class TestApplication {
-
+    @Configuration
+    @EnableConfigurationProperties(ServerProperties.class)
+    static class Config {
     }
 }

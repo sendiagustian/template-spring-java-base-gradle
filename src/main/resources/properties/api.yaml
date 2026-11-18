@@ -1,0 +1,13 @@
+application:
+  # Zone used to present and interpret date-times for clients; values are always stored as UTC timestamps.
+  # Set APP_TIMEZONE explicitly in every environment (see docs/_setup/project-decisions.md).
+  timezone: ${APP_TIMEZONE:Asia/Jakarta}
+
+# JSON conventions for every API response and request body
+spring:
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    time-zone: ${application.timezone}
+    deserialization:
+      # a body field the request type does not declare is rejected (mass assignment protection)
+      fail-on-unknown-properties: true

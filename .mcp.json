@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "ai-coding": {
-      "type": "stdio",
-      "command": "docker",
-      "args": ["mcp", "gateway", "run", "--profile", "ai_coding"]
-    }
-  }
-}

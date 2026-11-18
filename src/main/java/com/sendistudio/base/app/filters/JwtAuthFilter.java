@@ -1,75 +1,63 @@
 package com.sendistudio.base.app.filters;
 
+import java.io.IOException;
+import java.util.Optional;
+
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import com.sendistudio.base.app.utils.JwtTokenUtil;
+import com.sendistudio.base.data.models.UserModel;
+
+import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
-import org.springframework.stereotype.Component;
-import org.springframework.web.filter.OncePerRequestFilter;
-
-import com.sendistudio.base.app.utils.JwtTokenUtil;
-
-import java.io.IOException;
-
 /*
- * JWT Authentication Filter Configuration Class
+ * Stateless JWT authentication: the principal is built from the token claims (sub, userId, role), without a
+ * database lookup. An invalid or expired token leaves the context empty, so the request is rejected later
+ * by the security chain unless the endpoint is public.
  */
 @Component
 @RequiredArgsConstructor
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    private final JwtTokenUtil.AccessToken jwtUtil;
+    private static final String HEADER = "Authorization";
+    private static final String BEARER_PREFIX = "Bearer ";
 
-    private final UserDetailsService userDetailsService;
+    private final JwtTokenUtil.AccessToken accessToken;
 
     @Override
-    protected void doFilterInternal(
-        HttpServletRequest request,
-        HttpServletResponse response,
-        FilterChain filterChain
-    ) throws ServletException, IOException {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+            FilterChain filterChain) throws ServletException, IOException {
 
-        final String header = request.getHeader("Authorization");
-        final String username;
-
-        // 1. Cek Header
-        if (header == null) {
-            filterChain.doFilter(request, response);
-            return;
+        String header = request.getHeader(HEADER);
+        if (header != null && !header.isBlank() && SecurityContextHolder.getContext().getAuthentication() == null) {
+            String token = header.startsWith(BEARER_PREFIX) ? header.substring(BEARER_PREFIX.length()) : header;
+            accessToken.verify(token).flatMap(this::toUser).ifPresent(user -> {
+                UsernamePasswordAuthenticationToken authentication =
+                        new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+            });
         }
 
-        // 2. Extract Username dari Token (Tanpa ke DB)
-        // Pastikan logic extractClaim handle error/expired token
-        try {
-            username = jwtUtil.extractClaim(header, claims -> claims.get("sub", String.class)).orElse(null);
-        } catch (Exception e) {
-            // Token invalid/expired, biarkan lanjut, nanti ditolak oleh SecurityConfig
-            // karena context kosong
-            filterChain.doFilter(request, response);
-            return;
-        }
-
-        // 3. Masukkan ke Security Context jika belum ada
-        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
-
-            // Validasi token (bisa cek DB atau signature dll)
-            if (jwtUtil.isTokenValid(header, userDetails)) {
-                UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
-
-                authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
-                // Memberi tahu Spring Security siapa yang login
-                SecurityContextHolder.getContext().setAuthentication(authToken);
-            }
-        }
         filterChain.doFilter(request, response);
+    }
+
+    private Optional<UserModel> toUser(Claims claims) {
+        String username = claims.getSubject();
+        String userId = claims.get(JwtTokenUtil.AccessToken.USER_ID_CLAIM, String.class);
+        if (username == null || userId == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new UserModel(userId, username,
+                claims.get(JwtTokenUtil.AccessToken.ROLE_CLAIM, String.class)));
     }
 }

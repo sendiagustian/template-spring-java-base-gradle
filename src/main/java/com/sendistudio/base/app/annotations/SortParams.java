@@ -5,22 +5,17 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import com.sendistudio.base.data.enums.SortDirectionEnum;
+
 @Target(ElementType.PARAMETER)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface SortParams {
-    /**
-     * Default field to sort by if not specified in query params
-     */
+    /** Default field to sort by when the query has none or an unknown one. */
     String defaultSortBy() default "";
-    
-    /**
-     * Default sort direction (ASC or DESC)
-     */
-    String defaultDirection() default "ASC";
-    
-    /**
-     * Allowed fields for sorting (security whitelist to prevent SQL injection)
-     * Empty array means no validation (use with caution)
-     */
+
+    /** Direction used when the query has no sort_direction. */
+    SortDirectionEnum defaultDirection() default SortDirectionEnum.ASC;
+
+    /** API names a client may sort by; also listed as the enum of sort_by in OpenAPI. */
     String[] allowedFields() default {};
 }

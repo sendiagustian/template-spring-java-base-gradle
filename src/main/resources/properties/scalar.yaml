@@ -10,9 +10,39 @@ springdoc:
 
 scalar:
   path: /api/docs
-  enabled: ${SCALAR_ENABLED:true} # Set SCALAR_ENABLED=false di production via Docker ENV
-  url: /v3/api-docs              # URL ke OpenAPI spec JSON — wajib diisi
-  favicon: /favicon.svg          # Absolute path — default "favicon.svg" resolve relatif ke /api/docs
-  telemetry: false               # Disable outbound calls ke registry.scalar.com
+  enabled: ${SCALAR_ENABLED:true} # set SCALAR_ENABLED=false in production through the container environment
+  url: /v3/api-docs              # OpenAPI spec URL, required
+  favicon: /favicon.svg          # absolute path; the default "favicon.svg" would resolve relative to /api/docs
+  telemetry: false               # no outbound calls to registry.scalar.com
   agent:
-    disabled: true               # Disable AI agent panel — prevents @share/* registry fetch
+    disabled: true               # no AI agent panel, so no @share/* registry fetch
+  page-title: ${application.name} ${spring.profiles.active:local}
+  layout: classic
+  theme: blue_planet
+  show-sidebar: false
+  show-developer-tools: always
+  hide-test-request-button: false
+  hide-client-button: false
+  hide-search: false
+  hide-models: true             # no "Models" section; schemas still show inside each request and response
+  hide-dark-mode-toggle: false
+  with-default-fonts: true
+  show-operation-id: false
+  persist-auth: true
+  document-download-type: both
+  operation-title-source: summary
+  schema-property-order: alpha
+  order-required-properties-first: true
+  default-open-all-tags: false
+  expand-all-model-sections: true
+  expand-all-responses: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+scalar:
+  show-developer-tools: never
+  hide-test-request-button: true

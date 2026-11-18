@@ -1,0 +1,21 @@
+application:
+  security:
+    # Decided at project start (see docs/_setup/project-decisions.md): stateless (JWT, no server session) or if_required
+    session-policy: ${APP_SESSION_POLICY:stateless}
+    cors:
+      # browser origins (scheme://host[:port]) allowed to call the API, comma separated; never "*"
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5050}
+    rate-limit:
+      # turns every @RateLimited endpoint on or off; keep it on outside load tests
+      enabled: ${RATE_LIMIT_ENABLED:true}
+    # HS256 signing secrets, at least 32 characters each. No defaults: startup fails while one is missing.
+    # Locally they come from env/local.env (see docs/_setup/local-development.md).
+    jwt:
+      access-secret: ${APP_SECRET_TOKEN}
+      refresh-secret: ${APP_SECRET_REFRESH}
+      forgot-password-secret: ${APP_SECRET_FORGOT_PASSWORD}
+
+# Password of the jasypt encryptor used for ENC(...) property values and EncryptUtil
+jasypt:
+  encryptor:
+    password: ${APP_SECRET_ENCRYPTOR}

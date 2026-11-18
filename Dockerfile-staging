@@ -1,0 +1,79 @@
+# Multi-stage build for optimal image size and security
+
+# ============================================
+# Stage 1: Build stage
+# ============================================
+FROM eclipse-temurin:25-jdk-alpine AS builder
+
+# Set working directory
+WORKDIR /app
+
+# Copy Gradle wrapper and build files first (for better caching)
+COPY gradlew .
+COPY gradle gradle
+COPY build.gradle.kts .
+COPY settings.gradle.kts .
+
+# Database drivers to bundle (comma-separated) — overrides auto-detection from database.yaml
+ARG DB_ENGINES=postgresql
+
+# Make gradlew executable
+RUN chmod +x gradlew
+
+# Download dependencies (this layer will be cached if dependencies don't change)
+RUN ./gradlew dependencies --no-daemon -PdbEngines=${DB_ENGINES} || true
+
+# Copy source code
+COPY src src
+
+# Build the application (skip tests for faster builds, run tests in CI/CD)
+RUN ./gradlew bootJar --no-daemon -x test -PdbEngines=${DB_ENGINES}
+
+# ============================================
+# Stage 2: Runtime stage
+# ============================================
+FROM eclipse-temurin:25-jre-alpine
+
+# Install dumb-init for proper signal handling
+RUN apk add --no-cache dumb-init
+
+# Create non-root user for security
+RUN addgroup -S spring && adduser -S spring -G spring
+
+# Set working directory
+WORKDIR /app
+
+# Copy the JAR from builder stage
+COPY --from=builder --chown=spring:spring /app/build/libs/*.jar app.jar
+
+# Switch to non-root user
+USER spring:spring
+
+# Active profile of this image
+# Runtime configuration comes from the environment, never baked in:
+#   DATABASE_ENGINE, DATABASE_<PROFILE>_URL, DATABASE_<PROFILE>_USERNAME, DATABASE_<PROFILE>_PASSWORD
+#   APP_SECRET_TOKEN, APP_SECRET_REFRESH, APP_SECRET_FORGOT_PASSWORD, APP_SECRET_ENCRYPTOR (required)
+#   APP_TIMEZONE (e.g. Asia/Jakarta), APP_SESSION_POLICY, CORS_ALLOWED_ORIGINS, SCALAR_ENABLED, SEED_ENABLED
+#   The full list with comments is env/example.env
+#   SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES when a proxy with a public IP sits in front
+ENV SPRING_PROFILES_ACTIVE=staging
+
+# Expose port (default Spring Boot port)
+EXPOSE 8080
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=60s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://localhost:8080/api/service-check || exit 1
+
+# Use dumb-init to handle signals properly
+ENTRYPOINT ["dumb-init", "--"]
+
+# Run the application with optimized JVM settings
+CMD ["java", \
+    "-XX:+UseContainerSupport", \
+    "-XX:MaxRAMPercentage=75.0", \
+    "-XX:+UseG1GC", \
+    "-XX:+UseStringDeduplication", \
+    "-Djava.security.egd=file:/dev/./urandom", \
+    "-jar", \
+    "app.jar"]

@@ -14,15 +14,15 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Parameters({
     @Parameter(
-        name = "page", 
-        description = "Page number (starts from 1)", 
-        in = ParameterIn.QUERY, 
+        name = "page",
+        description = "Page number (starts from 1)",
+        in = ParameterIn.QUERY,
         schema = @Schema(type = "integer", minimum = "1")
     ),
     @Parameter(
-        name = "size", 
-        description = "Items per page; the default and maximum follow the endpoint configuration",
-        in = ParameterIn.QUERY, 
+        name = "per_page",
+        description = "Items per page; the default and maximum follow the endpoint's @PageParams, a larger value is capped",
+        in = ParameterIn.QUERY,
         schema = @Schema(type = "integer", minimum = "1")
     )
 })

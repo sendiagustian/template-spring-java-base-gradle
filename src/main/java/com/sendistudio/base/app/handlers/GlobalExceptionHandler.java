@@ -1,214 +1,267 @@
 package com.sendistudio.base.app.handlers;
 
-import com.sendistudio.base.app.handlers.exceptions.BadRequestException;
-import com.sendistudio.base.app.handlers.exceptions.ConflictException;
-import com.sendistudio.base.app.handlers.exceptions.EmailServiceException;
-import com.sendistudio.base.app.handlers.exceptions.ForbiddenException;
-import com.sendistudio.base.app.handlers.exceptions.InternalServerException;
-import com.sendistudio.base.app.handlers.exceptions.ResourceNotFoundException;
-import com.sendistudio.base.app.handlers.exceptions.UnprocessableEntityException;
-import com.sendistudio.base.app.utils.ErrorUtil;
-import com.sendistudio.base.data.responses.WebResponse;
+import org.jspecify.annotations.Nullable;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import java.net.SocketTimeoutException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-import java.net.SocketTimeoutException;
-import java.util.stream.Collectors;
+import com.sendistudio.base.app.handlers.exceptions.BadRequestException;
+import com.sendistudio.base.app.handlers.exceptions.ConflictException;
+import com.sendistudio.base.app.handlers.exceptions.EmailServiceException;
+import com.sendistudio.base.app.handlers.exceptions.ForbiddenException;
+import com.sendistudio.base.app.handlers.exceptions.InternalServerException;
+import com.sendistudio.base.app.handlers.exceptions.ResourceNotFoundException;
+import com.sendistudio.base.app.handlers.exceptions.TooManyRequestsException;
+import com.sendistudio.base.app.handlers.exceptions.UnprocessableEntityException;
+import com.sendistudio.base.app.handlers.exceptions.ValidationFailedException;
+import com.sendistudio.base.app.utils.TextUtil;
+import com.sendistudio.base.data.enums.ErrorCodeEnum;
+import com.sendistudio.base.data.responses.WebResponse;
 
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * Turns exceptions into the standard envelope. Database and framework error text is logged, never returned:
+ * the client receives a stable {@link ErrorCodeEnum} plus either the code's default message or the message a
+ * service put in a custom exception.
+ */
 @Slf4j
 @RestControllerAdvice
-@RequiredArgsConstructor
 public class GlobalExceptionHandler {
 
-    private final ErrorUtil errorUtil;
-
-    // --- SECURITY HANDLERS ---
 
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<WebResponse> handleBadCredentials(BadCredentialsException ex) {
-        return buildWebResponse(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        return error(HttpStatus.UNAUTHORIZED, ErrorCodeEnum.AUTHENTICATION_FAILED);
     }
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<WebResponse> handleAuthException(AuthenticationException ex) {
-        return buildWebResponse(HttpStatus.UNAUTHORIZED, "Authentication failed: " + ex.getMessage());
+        return error(HttpStatus.UNAUTHORIZED, ErrorCodeEnum.AUTHENTICATION_FAILED);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<WebResponse> handleAccessDenied(AccessDeniedException ex) {
         log.warn("Access denied: {}", ex.getMessage());
-        return buildWebResponse(HttpStatus.FORBIDDEN, "Access denied");
+        return error(HttpStatus.FORBIDDEN, ErrorCodeEnum.FORBIDDEN);
     }
 
     @ExceptionHandler(InternalAuthenticationServiceException.class)
     public ResponseEntity<WebResponse> handleInternalAuth(InternalAuthenticationServiceException ex) {
-        // Cek apakah penyebabnya adalah BadCredentials?
         if (ex.getCause() instanceof BadCredentialsException) {
-            return buildWebResponse(HttpStatus.UNAUTHORIZED, ex.getCause().getMessage());
+            return error(HttpStatus.UNAUTHORIZED, ErrorCodeEnum.AUTHENTICATION_FAILED);
         }
-        // Jika bukan, berarti error lain (misal DB mati saat login)
-        log.error("Authentication Internal Error", ex);
-        return buildWebResponse(HttpStatus.INTERNAL_SERVER_ERROR, "Authentication system error.");
+        // anything else is a server problem, for example the database being down during login
+        log.error("Authentication internal error", ex);
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodeEnum.SERVER_ERROR);
     }
 
-    // --- DATABASE HANDLERS (Level Up) ---
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<WebResponse> handleTooManyRequests(TooManyRequestsException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.getRetryAfterSeconds()))
+                .body(WebResponse.error(ErrorCodeEnum.TOO_MANY_REQUESTS));
+    }
 
-    // 1. Handle Duplikat / Foreign Key Error (Ini yang return 409/400)
+
+    // duplicate key or foreign key violation
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<WebResponse> handleDataIntegrity(DataIntegrityViolationException ex) {
-        // Ambil pesan root cause paling dalam
-        String rootMsg = ex.getRootCause() != null ? ex.getRootCause().getMessage() : ex.getMessage();
-        String safeMessage = errorUtil.extractSafeMessage(rootMsg);
-
-        log.warn("Data Integrity Error: {}", safeMessage);
-        return buildWebResponse(HttpStatus.CONFLICT, safeMessage);
+        log.warn("Data integrity error: {}", ex.getMostSpecificCause().getMessage());
+        return error(HttpStatus.CONFLICT, ErrorCodeEnum.CONFLICT);
     }
 
-    // 2. Handle Koneksi Mati (Ini yang return 503)
     @ExceptionHandler(CannotGetJdbcConnectionException.class)
     public ResponseEntity<WebResponse> handleDbConnection(CannotGetJdbcConnectionException ex) {
-        log.error("Database Down: ", ex);
-
-        return buildWebResponse(HttpStatus.SERVICE_UNAVAILABLE,
-                "Database connection failed. Please try again later.");
+        log.error("Database down: ", ex);
+        return error(HttpStatus.SERVICE_UNAVAILABLE, ErrorCodeEnum.SERVICE_UNAVAILABLE);
     }
 
-    // 3. Handle Error DB Umum Lainnya (Sisa-sisa error query)
-    @ExceptionHandler(DataAccessException.class)
-    public ResponseEntity<WebResponse> handleGeneralDb(DataAccessException ex) {
-        log.error("Database General Error: ", ex);
-        return buildWebResponse(HttpStatus.INTERNAL_SERVER_ERROR, "Database processing error.");
-    }
-
-    // 4. Handle conflict error yang dilempar manual dari service
-    @ExceptionHandler(ConflictException.class)
-    public ResponseEntity<WebResponse> handleConflict(ConflictException ex) {
-        log.warn("Conflict: {}", ex.getMessage());
-        return buildWebResponse(HttpStatus.CONFLICT, ex.getMessage());
-    }
-
-    // 5. Menangkap error otomatis dari JdbcTemplate (queryForObject kosong)
     @ExceptionHandler(EmptyResultDataAccessException.class)
     public ResponseEntity<WebResponse> handleEmptyResult(EmptyResultDataAccessException ex) {
         log.warn("Data not found in database: {}", ex.getMessage());
-        return buildWebResponse(HttpStatus.NOT_FOUND, "The requested data was not found.");
+        return error(HttpStatus.NOT_FOUND, ErrorCodeEnum.NOT_FOUND);
     }
 
-    // 6. Menangkap error manual yang kamu lempar dari Service
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<WebResponse> handleGeneralDb(DataAccessException ex) {
+        log.error("Database general error: ", ex);
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodeEnum.DATABASE);
+    }
+
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<WebResponse> handleConflict(ConflictException ex) {
+        log.warn("Conflict: {}", ex.getMessage());
+        return error(HttpStatus.CONFLICT, ErrorCodeEnum.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<WebResponse> handleResourceNotFound(ResourceNotFoundException ex) {
-        return buildWebResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+        return error(HttpStatus.NOT_FOUND, ErrorCodeEnum.NOT_FOUND, ex.getMessage());
     }
 
-    // --- VALIDATION HANDLERS ---
-
-    // Handle Error Validasi @Valid / @NotBlank di DTO Request
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<WebResponse> handleValidation(MethodArgumentNotValidException ex) {
-        String errorMessage = ex.getBindingResult().getFieldErrors().stream()
-                .map(err -> err.getField() + ": " + err.getDefaultMessage())
-                .collect(Collectors.joining(", "));
-
-        return buildWebResponse(HttpStatus.BAD_REQUEST, "Validation failed: " + errorMessage);
-    }
-
-    @ExceptionHandler(MissingServletRequestParameterException.class)
-    public ResponseEntity<WebResponse> handleMissingParams(MissingServletRequestParameterException ex) {
-        return buildWebResponse(HttpStatus.BAD_REQUEST, "Parameter '" + ex.getParameterName() + "' is required.");
-    }
-
-    // --- STANDARD HTTP HANDLERS ---
-
-    @ExceptionHandler(NoHandlerFoundException.class)
-    public ResponseEntity<WebResponse> handleNotFound(NoHandlerFoundException ex) {
-        return buildWebResponse(HttpStatus.NOT_FOUND, "Endpoint not found: " + ex.getRequestURL());
-    }
-
-    @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<WebResponse> handleNoResourceFound(NoResourceFoundException ex) {
-        return buildWebResponse(HttpStatus.NOT_FOUND, "Endpoint not found: " + ex.getMessage());
-    }
-
-    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<WebResponse> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
-        return buildWebResponse(HttpStatus.METHOD_NOT_ALLOWED, "Method " + ex.getMethod() + " not allowed.");
-    }
-
-    @ExceptionHandler(SocketTimeoutException.class)
-    public ResponseEntity<WebResponse> handleTimeout(SocketTimeoutException ex) {
-        return buildWebResponse(HttpStatus.REQUEST_TIMEOUT, "Request timed out.");
-    }
-    
     @ExceptionHandler(ForbiddenException.class)
     public ResponseEntity<WebResponse> handleForbidden(ForbiddenException ex) {
-        return buildWebResponse(HttpStatus.FORBIDDEN, ex.getMessage());
+        return error(HttpStatus.FORBIDDEN, ErrorCodeEnum.FORBIDDEN, ex.getMessage());
     }
 
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<WebResponse> handleBadRequest(BadRequestException ex) {
-        return buildWebResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+        return error(HttpStatus.BAD_REQUEST, ErrorCodeEnum.BAD_REQUEST, ex.getMessage());
     }
 
     @ExceptionHandler(UnprocessableEntityException.class)
     public ResponseEntity<WebResponse> handleUnprocessableEntity(UnprocessableEntityException ex) {
-        return buildWebResponse(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+        return error(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodeEnum.UNPROCESSABLE, ex.getMessage());
     }
 
-    // --- Handle Email Service Errors ---
+    @ExceptionHandler(InternalServerException.class)
+    public ResponseEntity<WebResponse> handleInternalServer(InternalServerException ex) {
+        log.error("Internal server error: {}", ex.getMessage());
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodeEnum.SERVER_ERROR);
+    }
+
     @ExceptionHandler(EmailServiceException.class)
     public ResponseEntity<WebResponse> handleEmailError(EmailServiceException ex) {
-        log.error("Email Service Error: ", ex);
-        return buildWebResponse(HttpStatus.INTERNAL_SERVER_ERROR, "Email service error: " + ex.getMessage());
+        log.error("Email service error: ", ex);
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodeEnum.EMAIL_SERVICE);
     }
 
-    // --- GLOBAL FALLBACK ---
 
-    // Client disconnected before response was fully written (e.g. browser closed tab while
-    // Scalar JS was streaming). There is nothing to write back, so return null.
+    // Bean Validation on a @RequestBody or @ModelAttribute
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<WebResponse> handleValidation(MethodArgumentNotValidException ex) {
+        Map<String, List<String>> errors = new LinkedHashMap<>();
+        for (FieldError err : ex.getBindingResult().getFieldErrors()) {
+            // a binding failure (e.g. an unknown enum value in a query parameter) carries a framework message
+            String message = err.isBindingFailure() ? "has an invalid value" : messageOf(err.getDefaultMessage());
+            errors.computeIfAbsent(toFieldName(err.getField()), key -> new ArrayList<>()).add(message);
+        }
+        return validationResponse(errors);
+    }
+
+    // Bean Validation on a @PathVariable or @RequestParam
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<WebResponse> handleMethodValidation(HandlerMethodValidationException ex) {
+        Map<String, List<String>> errors = new LinkedHashMap<>();
+        ex.getParameterValidationResults().forEach(result -> {
+            String parameterName = result.getMethodParameter().getParameterName();
+            String name = parameterName == null ? "parameter" : toFieldName(parameterName);
+            result.getResolvableErrors().forEach(err -> errors.computeIfAbsent(name, key -> new ArrayList<>())
+                    .add(messageOf(err.getDefaultMessage())));
+        });
+        return validationResponse(errors);
+    }
+
+    @ExceptionHandler(ValidationFailedException.class)
+    public ResponseEntity<WebResponse> handleValidationFailed(ValidationFailedException ex) {
+        return validationResponse(ex.getErrors());
+    }
+
+    // invalid JSON, or a field the request type does not declare (mass assignment attempt)
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<WebResponse> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        log.debug("Unreadable request body: {}", ex.getMessage());
+        return error(HttpStatus.BAD_REQUEST, ErrorCodeEnum.MALFORMED_BODY);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<WebResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return error(HttpStatus.BAD_REQUEST, ErrorCodeEnum.INVALID_PARAMETER,
+                "Invalid value for parameter '" + ex.getName() + "'.");
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<WebResponse> handleMissingParams(MissingServletRequestParameterException ex) {
+        return error(HttpStatus.BAD_REQUEST, ErrorCodeEnum.MISSING_PARAMETER,
+                "Parameter '" + ex.getParameterName() + "' is required.");
+    }
+
+
+    @ExceptionHandler(NoHandlerFoundException.class)
+    public ResponseEntity<WebResponse> handleNotFound(NoHandlerFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ErrorCodeEnum.ENDPOINT_NOT_FOUND);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<WebResponse> handleNoResourceFound(NoResourceFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ErrorCodeEnum.ENDPOINT_NOT_FOUND);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<WebResponse> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
+        return error(HttpStatus.METHOD_NOT_ALLOWED, ErrorCodeEnum.METHOD_NOT_ALLOWED,
+                "Method " + ex.getMethod() + " not allowed.");
+    }
+
+    @ExceptionHandler(SocketTimeoutException.class)
+    public ResponseEntity<WebResponse> handleTimeout(SocketTimeoutException ex) {
+        return error(HttpStatus.REQUEST_TIMEOUT, ErrorCodeEnum.REQUEST_TIMEOUT);
+    }
+
+
+    // Client disconnected before the response was fully written (e.g. a closed browser tab while Scalar was
+    // streaming). There is nothing to write back, so return null.
     @ExceptionHandler(AsyncRequestNotUsableException.class)
-    public ResponseEntity<WebResponse> handleAsyncNotUsable(AsyncRequestNotUsableException ex) {
-        log.debug("[GlobalExceptionHandler] Client disconnected mid-response: {}", ex.getMessage());
+    public @Nullable ResponseEntity<WebResponse> handleAsyncNotUsable(AsyncRequestNotUsableException ex) {
+        log.debug("Client disconnected mid-response: {}", ex.getMessage());
         return null;
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<WebResponse> handleGlobal(Exception ex) {
-        log.error("Unhandled Exception: ", ex);
-        // Jangan tampilkan ex.getMessage() mentah ke user di production (security risk)
-        WebResponse response = new WebResponse(false, "Internal Server Error. Please contact administrator.");
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
+        log.error("Unhandled exception: ", ex);
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodeEnum.SERVER_ERROR);
     }
 
-    @ExceptionHandler(InternalServerException.class)
-    public ResponseEntity<WebResponse> handleInternalServer(InternalServerException ex) {
-        log.error("Internal Server Error: {}", ex.getMessage());
-        return buildWebResponse(HttpStatus.INTERNAL_SERVER_ERROR, ex.getMessage());
+
+    private ResponseEntity<WebResponse> error(HttpStatus status, ErrorCodeEnum code) {
+        return ResponseEntity.status(status).body(WebResponse.error(code));
     }
 
-    // --- PRIVATE HELPER (Using your WebResponse class) ---
+    private ResponseEntity<WebResponse> error(HttpStatus status, ErrorCodeEnum code, @Nullable String message) {
+        String text = message == null || message.isBlank() ? code.getDefaultMessage() : message;
+        return ResponseEntity.status(status).body(WebResponse.error(code, text));
+    }
 
-    private ResponseEntity<WebResponse> buildWebResponse(HttpStatus status, String message) {
-        // Kita pakai constructor WebResponse(Boolean status, String messages)
-        WebResponse WebResponse = new WebResponse(false, message);
-        return ResponseEntity.status(status).body(WebResponse);
+    private ResponseEntity<WebResponse> validationResponse(Map<String, List<String>> errors) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(WebResponse.validationFailed(errors));
+    }
+
+    private String messageOf(@Nullable String constraintMessage) {
+        return constraintMessage == null ? "is invalid" : constraintMessage;
+    }
+
+    // items[0].unitPrice -> items.0.unit_price, matching the snake_case JSON names
+    private String toFieldName(String field) {
+        return TextUtil.toSnakeCase(field.replaceAll("\\[([^\\]]+)\\]", ".$1"));
     }
 }

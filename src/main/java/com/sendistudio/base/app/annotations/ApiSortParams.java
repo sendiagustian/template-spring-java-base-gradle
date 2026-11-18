@@ -14,16 +14,16 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Parameters({
     @Parameter(
-        name = "sortBy", 
-        description = "Field name to sort by", 
-        in = ParameterIn.QUERY, 
+        name = "sort_by",
+        description = "Field name to sort by",
+        in = ParameterIn.QUERY,
         schema = @Schema(type = "string")
     ),
     @Parameter(
-        name = "sortDirection", 
-        description = "Sort direction (ASC or DESC)", 
-        in = ParameterIn.QUERY, 
-        schema = @Schema(type = "string", allowableValues = {"ASC", "DESC"})
+        name = "sort_direction",
+        description = "Sort direction: asc or desc (case-insensitive)",
+        in = ParameterIn.QUERY,
+        schema = @Schema(type = "string", allowableValues = {"asc", "desc"})
     )
 })
 public @interface ApiSortParams {

@@ -1,0 +1,29 @@
+spring:
+  jpa:
+    # no lazy loading while the view renders: every association a response needs is fetched in the service
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema; a mapping that does not match it must fail at startup, never be auto-fixed
+      ddl-auto: validate
+    properties:
+      hibernate:
+        # every date-time is written and read as UTC; presentation uses application.timezone
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        # Instant maps to a plain TIMESTAMP column on every engine (the value is UTC)
+        type:
+          preferred_instant_jdbc_type: TIMESTAMP
+        # loads lazy collections of up to 50 parents in one query, a safety net against N+1
+        default_batch_fetch_size: 50
+        order_inserts: true
+        order_updates: true
+  flyway:
+    enabled: true
+    # one folder per engine: sqlite, postgresql, mysql, oracle ({vendor} is resolved from the JDBC URL)
+    locations: classpath:db/migration/{vendor}
+
+application:
+  seeder:
+    # runs db/seeder/<engine>/S*__*.sql after startup; keep false outside local unless a seed is planned
+    enabled: ${SEED_ENABLED:false}

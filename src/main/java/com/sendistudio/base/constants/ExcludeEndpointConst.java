@@ -6,30 +6,36 @@ import java.util.List;
 import org.springframework.stereotype.Component;
 
 import lombok.Getter;
-import lombok.Setter;
 
+/**
+ * Central allow-lists used by SecurityConfig. A new public route is added to {@link #allExcludes} here, never in
+ * SecurityConfig. {@link #csrfIgnored} is empty by design: exempting an endpoint from CSRF must be discussed first.
+ */
 @Getter
-@Setter
 @Component
 public class ExcludeEndpointConst {
 
-    private List<String> allExcludes = new ArrayList<>();
+    /** Infrastructure endpoints: public, and documented in the "system" Scalar group. */
+    public static final List<String> SYSTEM_ENDPOINTS = List.of(
+            "/api/service-check",
+            "/api/database-check",
+            "/api/csrf-token");
+
+    private final List<String> allExcludes = new ArrayList<>();
+
+    private final List<String> csrfIgnored = new ArrayList<>();
 
     public ExcludeEndpointConst() {
-        
         // Scalar UI & OpenAPI spec
         allExcludes.add("/api/docs");
         allExcludes.add("/api/docs/**");
         allExcludes.add("/v3/api-docs");
         allExcludes.add("/v3/api-docs/**");
-        
+
         // Static resources (served by ApiDocsRedirectController at root)
         allExcludes.add("/favicon.ico");
         allExcludes.add("/favicon.svg");
 
-        // Health check endpoints
-        allExcludes.add("/api/service-check");
-        allExcludes.add("/api/database-check");
+        allExcludes.addAll(SYSTEM_ENDPOINTS);
     }
-
 }

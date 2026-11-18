@@ -49,7 +49,13 @@ COPY --from=builder --chown=spring:spring /app/build/libs/*.jar app.jar
 # Switch to non-root user
 USER spring:spring
 
-# Set production profile as default
+# Active profile of this image
+# Runtime configuration comes from the environment, never baked in:
+#   DATABASE_ENGINE, DATABASE_<PROFILE>_URL, DATABASE_<PROFILE>_USERNAME, DATABASE_<PROFILE>_PASSWORD
+#   APP_SECRET_TOKEN, APP_SECRET_REFRESH, APP_SECRET_FORGOT_PASSWORD, APP_SECRET_ENCRYPTOR (required)
+#   APP_TIMEZONE (e.g. Asia/Jakarta), APP_SESSION_POLICY, CORS_ALLOWED_ORIGINS, SCALAR_ENABLED, SEED_ENABLED
+#   The full list with comments is env/example.env
+#   SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES when a proxy with a public IP sits in front
 ENV SPRING_PROFILES_ACTIVE=prod
 
 # Expose port (default Spring Boot port)

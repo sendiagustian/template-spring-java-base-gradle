@@ -1,3 +1,12 @@
+# Entry point: application identity and the list of grouped property files. Put new settings in the file of their
+# group (or a new file imported here), not in this one.
+#   server.yaml       port/host per profile, Tomcat, threads, multipart, web errors
+#   logging.yaml      log levels, patterns, files
+#   database.yaml     engine + connection per profile (optional, gitignored; env vars work too)
+#   persistence.yaml  JPA/Hibernate and Flyway
+#   api.yaml          JSON conventions and the presentation time zone
+#   security.yaml     session policy, CORS, rate limit, JWT and encryption secrets
+#   scalar.yaml       OpenAPI / Scalar UI
 application:
     version: v1.0.0
     name: Base Template Springboot API
@@ -5,45 +14,23 @@ application:
     contact:
         name: Sendi Agustian
         email: admin@sendistudio.id
-    app-vars:
-        secret:
-        secretEncryptor: MyPZtlVCOJl40TH5K732MFdMGEK9Pfr2
-        secretToken: dZBTZi650EHsizMRxnLUvx5Fe9faPxZc
-        secretRefresh: M6pNoqEVTF1JZP2IvZFMfaVdvEaoBNZM
-        secretForgotPassword: 9khluT6y3VvAkmRSfVSCZ5OpwudKe5xx
 
 spring:
-    # Debugging configuration
+    config:
+        import:
+            - "classpath:properties/server.yaml"
+            - "classpath:properties/logging.yaml"
+            - "optional:classpath:properties/database.yaml"
+            - "classpath:properties/persistence.yaml"
+            - "classpath:properties/api.yaml"
+            - "classpath:properties/security.yaml"
+            - "classpath:properties/scalar.yaml"
+
+    banner:
+        location: "classpath:assets/banner.txt"
+
     devtools:
         add-properties: false
         restart:
             enabled: true
             additional-paths: src
-    # Banner configuration
-    banner:
-        location: "classpath:assets/banner.txt"
-
-    # External configuration files
-    config:
-        import:
-            - "classpath:properties/server.yaml"
-            - "classpath:properties/logging.yaml"
-            - "classpath:properties/database.yaml"
-            - "classpath:properties/scalar.yaml"
-
-    # Web configuration
-    web:
-        resources:
-            add-mappings: true
-        error:
-            include-message: always
-            include-binding-errors: never
-            include-stacktrace: never
-
-    # Multipart configuration for file uploads
-    servlet:
-        multipart:
-            enabled: true
-            max-file-size: 10MB
-            max-request-size: 10MB
-            file-size-threshold: 2KB

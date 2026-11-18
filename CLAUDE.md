@@ -1,9 +1,5 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Panduan untuk Claude Code (claude.ai/code) saat bekerja dengan kode di repository ini.
 
 @AGENTS.md
-
-## Skills
-
-@.agents/crud.md

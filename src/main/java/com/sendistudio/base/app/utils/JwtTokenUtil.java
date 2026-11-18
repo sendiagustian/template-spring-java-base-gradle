@@ -1,273 +1,112 @@
 package com.sendistudio.base.app.utils;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
 
 import javax.crypto.SecretKey;
 
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.stereotype.Component;
-
-import com.sendistudio.base.app.properties.AppProperties;
+import org.jspecify.annotations.Nullable;
 
 import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.ExpiredJwtException;
-import io.jsonwebtoken.JwtBuilder;
-import io.jsonwebtoken.JwtParser;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
-import lombok.Getter;
-import lombok.RequiredArgsConstructor;
-import lombok.Setter;
 
-@Component
-@Getter
-@Setter
-@RequiredArgsConstructor
-public class JwtTokenUtil {
+/**
+ * Signs and verifies HS256 tokens. Each token type has its own secret, so a refresh or forgot-password token is never
+ * accepted as an access token. Verification fails for a bad signature, a malformed token, or an expired one.
+ */
+public final class JwtTokenUtil {
 
-    // Retrieve all claims from JWT token, including if the token is expired
-    public Claims extractAllClaims(String token, SecretKey signingKey) {
+    private JwtTokenUtil() {
+    }
+
+    static SecretKey key(String secret) {
+        return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static String sign(SecretKey key, String subject, Map<String, Object> claims, Duration ttl) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .claims(claims)
+                .subject(subject)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(ttl)))
+                .signWith(key)
+                .compact();
+    }
+
+    static Optional<Claims> verify(SecretKey key, String token) {
         try {
-            JwtParser parserBuilder = Jwts.parser().verifyWith(signingKey).build();
-            return parserBuilder.parseSignedClaims(token).getPayload();
-        } catch (ExpiredJwtException e) {
-            // Token expired, but we can still extract claims
-            return e.getClaims();
+            return Optional.of(Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload());
+        } catch (JwtException | IllegalArgumentException e) {
+            return Optional.empty();
         }
     }
 
-    @RequiredArgsConstructor
-    public static class AccessToken {
-        private final JwtTokenUtil jwtTokenUtil;
-        private final AppProperties appProperties;
+    public static final class AccessToken {
+        public static final String USER_ID_CLAIM = "userId";
+        public static final String ROLE_CLAIM = "role";
 
-        public SecretKey getSigningKey() {
-            String SECRET_KEY = appProperties.getAppVars().getSecretToken();
-            return Keys.hmacShaKeyFor(SECRET_KEY.getBytes());
+        private final SecretKey key;
+
+        public AccessToken(String secret) {
+            this.key = key(secret);
         }
 
-        // Create JWT token
-        public String createToken(Map<String, Object> claims, String subject, Long expirationMillis) {
-            JwtBuilder builder = Jwts.builder();
-
-            builder.claims().empty().add(claims).and();
-            builder.subject(subject);
-
-            if (expirationMillis != null) {
-                builder.issuedAt(new Date(System.currentTimeMillis()));
-                builder.expiration(new Date(System.currentTimeMillis() + expirationMillis));
-            } else {
-                builder.expiration(null);
-            }
-
-            builder.signWith(getSigningKey());
-
-            return builder.compact();
-
-        }
-
-        // Generate JWT token
-        public String generateToken(String username, String userId, String role, Long expirationMillis) {
+        public String generateToken(String username, String userId, @Nullable String role, Duration ttl) {
             Map<String, Object> claims = new HashMap<>();
-
-            // Tambahkan klaim khusus sesuai kebutuhan, misalnya userId, tenantId, role, dll.
-            claims.put("userId", userId);
-            claims.put("role", role);
-            return createToken(claims, username, expirationMillis);
-        }
-        
-        /**
-         * Extract User ID dari Token
-         */
-        public Optional<String> extractUserId(String token) {
-            try {
-                return extractClaim(token, claims -> claims.get("userId", String.class));
-            } catch (Exception e) {
-                return Optional.empty();
+            claims.put(USER_ID_CLAIM, userId);
+            if (role != null) {
+                claims.put(ROLE_CLAIM, role);
             }
+            return sign(key, username, claims, ttl);
         }
 
-        // Retrieve expiration date from JWT token
-        public Optional<Date> extractExpiration(String token) {
-            try {
-                return extractClaim(token, claims -> claims.getExpiration());
-            } catch (ExpiredJwtException e) {
-                // Jika token sudah expired, ambil klaim dari token yang sudah expired
-                return Optional.ofNullable(e.getClaims().getExpiration());
-            } catch (Exception e) {
-                e.printStackTrace();
-                return Optional.empty();
-            }
-        }
-
-        public <T> Optional<T> extractClaim(String token, Function<Claims, T> claimsResolver) {
-            final Claims claims = jwtTokenUtil.extractAllClaims(token, getSigningKey());
-            return Optional.ofNullable(claimsResolver.apply(claims));
-        }
-
-        // Retrieve username from JWT token
-        public Optional<String> extractUsername(String token) {
-            try {
-                return extractClaim(token, claims -> claims.getSubject());
-            } catch (ExpiredJwtException e) {
-                // Jika token sudah expired, ambil klaim dari token yang sudah expired
-                return Optional.ofNullable(e.getClaims().getSubject());
-            } catch (Exception e) {
-                e.printStackTrace();
-                return Optional.empty();
-            }
-        }
-
-        // Check if the token has expired
-        public Boolean isTokenExpired(String token) {
-            Date date = extractExpiration(token).orElse(null);
-            if (date != null) {
-                return date.before(new Date());
-            }
-            return false;
-        }
-
-        // Validate token
-        public Boolean validateToken(String token, String username) {
-            final Optional<String> extractedUsername = extractUsername(token);
-            if (extractedUsername.orElse(null).equals(username)) {
-                return true;
-            } else {
-                return false;
-            }
-        }
-
-        // Validasi token lengkap untuk Spring Security Filter
-        public boolean isTokenValid(String token, UserDetails userDetails) {
-            // 1. Ambil username dari token
-            final String username = extractUsername(token).orElse(null);
-
-            // 2. Cek apakah username valid dan token TIDAK expired
-            return (username != null && username.equals(userDetails.getUsername()) && !isTokenExpired(token));
+        /** Claims of a valid, unexpired access token. */
+        public Optional<Claims> verify(String token) {
+            return JwtTokenUtil.verify(key, token);
         }
     }
 
-    @RequiredArgsConstructor
-    public static class RefreshToken {
-        private final JwtTokenUtil jwtTokenUtil;
-        private final AppProperties appProperties;
+    public static final class RefreshToken {
+        private final SecretKey key;
 
-        public SecretKey getSigningRefreshKey() {
-            String SECRET_KEY = appProperties.getAppVars().getSecretRefresh();
-            return Keys.hmacShaKeyFor(SECRET_KEY.getBytes());
+        public RefreshToken(String secret) {
+            this.key = key(secret);
         }
 
-        public String generateTokenRefresh(String username, Long expirationMillis) {
-            Map<String, Object> claims = new HashMap<>();
-            return createTokenRefresh(claims, username, expirationMillis);
+        public String generateToken(String username, Duration ttl) {
+            return sign(key, username, Map.of(), ttl);
         }
 
-        public String createTokenRefresh(Map<String, Object> claims, String subject, Long expirationMillis) {
-            JwtBuilder builder = Jwts.builder();
-
-            builder.claims().empty().add(claims).and();
-            builder.subject(subject);
-
-            if (expirationMillis != null) {
-                builder.issuedAt(new Date(System.currentTimeMillis()));
-                builder.expiration(new Date(System.currentTimeMillis() + expirationMillis));
-                // builder.expiration(new Date(System.currentTimeMillis() + 1000 * 60 * 1));
-            } else {
-                builder.expiration(null);
-            }
-
-            builder.signWith(getSigningRefreshKey());
-
-            return builder.compact();
-
+        /** Username of a valid, unexpired refresh token. */
+        public Optional<String> verifyUsername(String token) {
+            return JwtTokenUtil.verify(key, token).map(Claims::getSubject);
         }
-
-        // Retrieve username from JWT token
-        public Optional<String> extractUsernameRefresh(String token) {
-            try {
-                return extractClaimRefresh(token, claims -> claims.getSubject());
-            } catch (ExpiredJwtException e) {
-                // Jika token sudah expired, ambil klaim dari token yang sudah expired
-                return Optional.ofNullable(e.getClaims().getSubject());
-            } catch (Exception e) {
-                e.printStackTrace();
-                return Optional.empty();
-            }
-        }
-
-        public <T> Optional<T> extractClaimRefresh(String token, Function<Claims, T> claimsResolver) {
-            final Claims claims = jwtTokenUtil.extractAllClaims(token, getSigningRefreshKey());
-            return Optional.ofNullable(claimsResolver.apply(claims));
-        }
-
     }
 
-    @RequiredArgsConstructor
-    public static class ForgotPssword {
-        private final JwtTokenUtil jwtTokenUtil;
-        private final AppProperties appProperties;
+    public static final class ForgotPasswordToken {
+        private static final Duration TTL = Duration.ofMinutes(5);
 
-        public SecretKey getSigningForgotPasswordKey() {
-            String SECRET_KEY = appProperties.getAppVars().getSecretForgotPassword();
-            return Keys.hmacShaKeyFor(SECRET_KEY.getBytes());
+        private final SecretKey key;
+
+        public ForgotPasswordToken(String secret) {
+            this.key = key(secret);
         }
 
-        public String generateTokenForgotPassword(String username) {
-            Map<String, Object> claims = new HashMap<>();
-            Long expirationMillis = 1000L * 60 * 5; // 5 minutes
-            return createTokenForgotPassword(claims, username, expirationMillis);
+        public String generateToken(String username) {
+            return sign(key, username, Map.of(), TTL);
         }
 
-        public String createTokenForgotPassword(Map<String, Object> claims, String subject, Long expirationMillis) {
-            JwtBuilder builder = Jwts.builder();
-
-            builder.claims().empty().add(claims).and();
-            builder.subject(subject);
-
-            if (expirationMillis != null) {
-                builder.issuedAt(new Date(System.currentTimeMillis()));
-                builder.expiration(new Date(System.currentTimeMillis() + expirationMillis));
-                // builder.expiration(new Date(System.currentTimeMillis() + 1000 * 60 * 1));
-            } else {
-                builder.expiration(null);
-            }
-
-            builder.signWith(getSigningForgotPasswordKey());
-
-            return builder.compact();
-
-        }
-
-        // Retrieve specific claim from JWT token
-        public <T> Optional<T> extractClaimForgotPassword(String token, Function<Claims, T> claimsResolver) {
-            final Claims claims = jwtTokenUtil.extractAllClaims(token, getSigningForgotPasswordKey());
-            return Optional.ofNullable(claimsResolver.apply(claims));
-        }
-
-        // Retrieve username from JWT token
-        public Optional<String> extractUsernameForgotPassword(String token) {
-            try {
-                return extractClaimForgotPassword(token, claims -> claims.getSubject());
-            } catch (ExpiredJwtException e) {
-                // Jika token sudah expired, ambil klaim dari token yang sudah expired
-                return Optional.ofNullable(e.getClaims().getSubject());
-            } catch (Exception e) {
-                e.printStackTrace();
-                return Optional.empty();
-            }
-        }
-
-        public Boolean isValidTokenForgotPassword(String token, String username) {
-            final Optional<String> extractedUsername = extractUsernameForgotPassword(token);
-            if (extractedUsername.orElse(null).equals(username)) {
-                return true;
-            } else {
-                return false;
-            }
+        /** Username of a valid forgot-password token that has not expired (five minutes). */
+        public Optional<String> verifyUsername(String token) {
+            return JwtTokenUtil.verify(key, token).map(Claims::getSubject);
         }
     }
 }

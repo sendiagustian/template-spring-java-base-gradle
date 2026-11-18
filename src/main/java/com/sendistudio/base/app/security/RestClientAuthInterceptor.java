@@ -1,5 +1,7 @@
 package com.sendistudio.base.app.security;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 
 import org.springframework.security.core.Authentication;
@@ -54,7 +56,7 @@ public class RestClientAuthInterceptor implements ClientHttpRequestInterceptor {
         return execution.execute(request, body);
     }
 
-    private String resolveToken() {
+    private @Nullable String resolveToken() {
         try {
             ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
             if (attributes != null) {
@@ -66,8 +68,9 @@ public class RestClientAuthInterceptor implements ClientHttpRequestInterceptor {
             }
 
             Authentication authentication = AppUtil.getAuthenticated();
-            if (authentication != null && authentication.getCredentials() != null) {
-                String credentialToken = authentication.getCredentials().toString();
+            Object credentials = authentication == null ? null : authentication.getCredentials();
+            if (credentials != null) {
+                String credentialToken = credentials.toString();
                 if (!credentialToken.isBlank() && !"null".equalsIgnoreCase(credentialToken)) {
                     return credentialToken;
                 }

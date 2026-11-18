@@ -1,5 +1,7 @@
 package com.sendistudio.base.app.properties;
 
+import org.jspecify.annotations.Nullable;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -13,17 +15,17 @@ import lombok.Setter;
 public class DatabaseProperties {
 
     // One engine for the whole project — all profiles use the same database engine
-    private DatabaseEngine engine;
+    private @Nullable DatabaseEngine engine;
 
     private Env local = new Env();
-    private Env dev = new Env();
+    private Env staging = new Env();
     private Env prod = new Env();
 
     @Getter
     @Setter
     public static class Env {
-        private String url;
-        private String username;
-        private String password;
+        private String url = "";
+        private @Nullable String username;
+        private @Nullable String password;
     }
 }

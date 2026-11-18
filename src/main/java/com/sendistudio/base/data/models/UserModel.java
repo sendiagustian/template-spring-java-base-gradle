@@ -1,55 +1,36 @@
 package com.sendistudio.base.data.models;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
-import org.springframework.jdbc.core.RowMapper;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class UserModel implements UserDetails {
-    private String username;
-    private String email;
-    private String password;
-    private String name;
-    private String role;
+/**
+ * The authenticated principal, built from the JWT claims. Controllers take it with
+ * {@code @AuthenticationPrincipal UserModel user} and pass {@link #id()} to the service, which scopes every owned
+ * resource by it (IDOR protection). A JWT principal has no password.
+ */
+public record UserModel(String id, String username, @Nullable String role) implements UserDetails {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        if (role == null || role.isBlank()) return List.of();
-        return List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase().replace(" ", "_")));
+        String value = role;
+        if (value == null || value.isBlank()) {
+            return List.of();
+        }
+        return List.of(new SimpleGrantedAuthority("ROLE_" + value.toUpperCase().replace(" ", "_")));
     }
 
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    @Override
+    public @Nullable String getPassword() {
+        return null;
+    }
 
-    public static class UserModelRowMapper implements RowMapper<UserModel> {
-        @Override
-        public UserModel mapRow(ResultSet rs, int rowNum) throws SQLException {
-            UserModel user = new UserModel();
-            user.setUsername(rs.getString("username"));
-            user.setEmail(rs.getString("email"));
-            user.setPassword(rs.getString("password"));
-            user.setName(rs.getString("name"));
-            user.setRole(rs.getString("role"));
-
-            user.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
-            user.setUpdatedAt(rs.getTimestamp("updated_at").toLocalDateTime());
-
-            return user;
-        }
+    @Override
+    public String getUsername() {
+        return username;
     }
 }

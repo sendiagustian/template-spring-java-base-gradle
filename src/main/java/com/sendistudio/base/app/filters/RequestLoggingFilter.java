@@ -25,13 +25,8 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         String queryString = request.getQueryString();
         String fullPath = queryString != null ? path + "?" + queryString : path;
 
-        // Log incoming request
         log.info("Incoming request: {} {}", method, fullPath);
-
-        // Continue with the filter chain
         filterChain.doFilter(request, response);
-
-        // Log response status
         log.info("Response status: {} for {} {}", response.getStatus(), method, fullPath);
     }
 }
